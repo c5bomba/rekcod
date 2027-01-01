@@ -101,8 +101,13 @@ function toRunCommand (inspectObj, name) {
   rc = appendArray(rc, '-v', hostcfg.Binds)
   rc = appendArray(rc, '--volumes-from', hostcfg.VolumesFrom)
   if (hostcfg.PortBindings && isCompatible('-p', modes)) {
-    rc = appendObjectKeys(rc, '-p', hostcfg.PortBindings, ipPort => {
-      return ipPort.HostIp ? ipPort.HostIp + ':' + ipPort.HostPort : ipPort.HostPort
+    rc = appendObjectKeys(rc, '-p', hostcfg.PortBindings, (binding, port) => {
+      const hostPort = binding.HostPort || ''
+      if (binding.HostIp && binding.HostIp.includes(':')) {
+        return quote('[' + binding.HostIp + ']:' + hostPort + ':' + port)
+      }
+      const host = binding.HostIp ? binding.HostIp + ':' + hostPort : hostPort
+      return host ? host + ':' + port : port
     })
   }
   rc = appendArray(rc, '--link', hostcfg.Links, link => {
@@ -219,21 +224,16 @@ function appendJoinedArray (str, key, array, join) {
 function appendObjectKeys (str, key, obj, transformer) {
   let newStr = str
   Object.keys(obj).forEach(k => {
-    newStr = append(newStr, key, { key: k, val: obj[k] }, agg => {
-      if (!agg.val) return agg.key
-      let v = ''
-      if (Array.isArray(agg.val)) {
-        // used for PortBindings
-        agg.val.forEach(valObj => {
-          v = (typeof transformer === 'function' ? transformer(valObj) : valObj)
-        })
-      } else if (typeof agg.val === 'string') {
-        // used for Labels
-        return agg.key + '=' + quote(agg.val)
-      }
-      // prefix used for PortBindings, key-only used for ExposedPorts
-      return (v ? v + ':' : '') + agg.key
-    })
+    const val = obj[k]
+    if (transformer && Array.isArray(val) && val.length) {
+      val.forEach(item => {
+        newStr = append(newStr, key, transformer(item, k))
+      })
+    } else {
+      // Labels have string values; ExposedPorts and unbound ports use just the key.
+      const arg = val && typeof val === 'string' ? k + '=' + quote(val) : k
+      newStr = append(newStr, key, arg)
+    }
   })
   return newStr
 }

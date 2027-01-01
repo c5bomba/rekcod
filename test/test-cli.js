@@ -81,6 +81,25 @@ test('cli works for docker inspect happy path', t => {
   t.end()
 })
 
+test('cli emits each host binding for a container port', t => {
+  const inspect = {
+    Config: { Image: 'example' },
+    HostConfig: {
+      PortBindings: {
+        '80/tcp': [
+          { HostIp: '127.0.0.1', HostPort: '8080' },
+          { HostIp: '::1', HostPort: '8080' },
+          { HostIp: '', HostPort: '8081' }
+        ],
+        '53/udp': [{ HostIp: '', HostPort: '5353' }]
+      }
+    }
+  }
+  const output = execFileSync(cliPath, [JSON.stringify(inspect)], { encoding: 'utf8' })
+  t.equal(output.trim(), "docker run -p 127.0.0.1:8080:80/tcp -p '[::1]:8080:80/tcp' -p 8081:80/tcp -p 5353:53/udp -d example")
+  t.end()
+})
+
 test('cli accepts file name arg', t => {
   const dockerRunCommands = cli(oneTwoFixture)
   t.strictEqual(dockerRunCommands, expectedOneTwo)
